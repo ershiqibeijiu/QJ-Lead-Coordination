@@ -85,3 +85,12 @@
 - 新增代码审查点：saveSupplement(self)按钮在!ready时仍未设置disabled，而重新提交按钮有disabled={!canResubmit || !!st.submitting}。需要回看saveSupplement内部是否有ready/草稿定位/查询成功门禁；若没有，则审核历史未就绪时仍可能写回原草稿。先用静态/隔离用例验证，不能点击真实保存按钮。另核查onChange直接修改st.supplement[f[1]]是否符合当前组件状态更新机制、defaultValue与key是否导致输入回显刷新问题。
 - 候选版本计划区在!ready时明确阻断计算/生成，属于正确的fail-closed呈现；退回意见也在!ready时不作结论。保留此行为。
 - 01核实设计器源码编辑器与“Jsx Content”组件内容的关系；07独立复核上述门禁。当前仍未授权保存/发布，WAF状态未验证。
+
+
+## 2026-12-26｜用户上传完整审核页源码：saveSupplement缺少审核历史就绪门禁，列为P0修复候选
+已读取用户上传的完整源码（约78KB），不是仅看片段。静态检查确认：saveSupplement(self)只检查submitting、draftRow是否存在及九项必填，然后直接调用self.utils.yida.updateFormData；**未检查historyReady()、v17Loaded/v17Error、draftLoaded/draftError、来源草稿ID有效性、草稿元数据formInstId与URL sourceDraftInstId一致性**。页面UI的“保存到原草稿”按钮也未设置disabled={!ready}。因此审核历史查询失败/尚未完成时，仍可能执行原草稿业务数据写入；与页面其他审核动作的fail-closed原则不一致。这是代码级可确认缺陷，不是WAF原因。
+
+- **02立即修复候选**：为saveSupplement增加独立fail-closed守卫：禁止submitting；必须draftLoaded=true且draftError为空；必须draftRow存在；sourceDraftInstId非空且符合FINST-格式；meta(draftRow).formInstId必须与sourceDraftInstId严格相等；必须historyReady()且v17Loaded=true且v17Error为空（若业务规则确认补充保存可不依赖审核历史，必须先由业务规则/总控明确，当前按严格门禁处理）；九项必填校验保留。UI按钮同步disabled={!st.draftLoaded || !!st.draftError || !st.draftRow || !ready || !!st.submitting}。更新提示文案，明确审核历史未就绪时不写回。
+- **02补充静态审查**：确认updateFormData只提交十个允许补充字段，严格校验formInstId与来源草稿ID；避免将整个formData或其他系统字段写回。检查输入状态直接mutate _customState.supplement的可靠性；若不符合组件状态刷新机制，改为不可变更新并确保输入值稳定。
+- **07独立验证**：补充至少以下负向用例：V17未加载、V17查询失败、F02未加载、F02查询失败、草稿未定位、source与meta.formInstId不一致、重复点击、九项缺失；所有拒绝场景断言updateFormData调用次数=0；正向场景只验证隔离mock，断言目标formInstId和payload字段白名单正确。不得使用真实业务草稿做测试。
+- **WAF边界澄清**：本次发现的是业务数据更新函数updateFormData缺少前置门禁；它与设计器页面结构保存接口saveFormSchema不是同一操作，不能据此认定WAF已解除或复现。当前不执行真实updateFormData、不点击页面保存、不发布。修复候选经07独立验证并确认编辑器版本映射后，再单独申请一次官方UI保存授权。
